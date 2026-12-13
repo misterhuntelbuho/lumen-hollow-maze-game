@@ -1,6 +1,7 @@
 // Canvas renderer for Lumen Hollow: a moonlit stone maze lit by the keeper's
-// lantern, a parchment minimap that fills in as you explore, and a HUD that
-// always shows the run's timer, steps, keys and tools.
+// lantern, violet Gloom Wardens drifting the corridors, star gems in the
+// dead ends, a minimap that fills in as you explore, and a HUD that always
+// shows the run's timer, steps, keys, gems, wardens and tools.
 
 export const VIEW = { width: 1280, height: 800 };
 export const MAZE_BOX = { x: 24, y: 88, size: 688 };
@@ -10,12 +11,15 @@ const COLORS = {
   night: '#0a1622',
   panel: '#10202f',
   panelEdge: '#24455c',
-  floorSeen: '#1d3a4a',
-  floorSeenAlt: '#214254',
-  floorDim: '#12242f',
-  floorDimAlt: '#142a36',
-  wall: '#3f6b7d',
-  wallTop: '#79a8a4',
+  floorSeen: '#27566b',
+  floorSeenAlt: '#2e6176',
+  floorDim: '#183444',
+  floorDimAlt: '#1c3d4e',
+  wall: '#54869a',
+  wallTop: '#a8d8c8',
+  warden: '#9b5de5',
+  wardenDeep: '#5a2a9e',
+  gem: '#3ee6d8',
   wallShadow: '#08131c',
   gold: '#ffc94d',
   goldDeep: '#e8940f',
@@ -179,6 +183,31 @@ function drawItems(ctx, state, time) {
     ctx.fillStyle = flame;
     ctx.beginPath(); ctx.arc(x, y - size * 0.22, size * 0.5, 0, Math.PI * 2); ctx.fill();
   }
+  for (const gem of maze.gems) {
+    if (gem.taken) continue;
+    const { x, y } = cellCenter(maze, gem.cell);
+    const bobY = y + Math.sin(time / 320 + gem.cell.x) * size * 0.05;
+    const glow = ctx.createRadialGradient(x, bobY, 0, x, bobY, size * 0.6);
+    glow.addColorStop(0, 'rgba(62,230,216,0.55)');
+    glow.addColorStop(1, 'rgba(62,230,216,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(x, bobY, size * 0.6, 0, Math.PI * 2); ctx.fill();
+    // Faceted star-gem diamond: the risky-detour reward, readable small.
+    const r = size * 0.26 * pulse;
+    ctx.fillStyle = COLORS.gem;
+    ctx.beginPath();
+    ctx.moveTo(x, bobY - r);
+    ctx.lineTo(x + r * 0.72, bobY);
+    ctx.lineTo(x, bobY + r);
+    ctx.lineTo(x - r * 0.72, bobY);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(x, bobY - r);
+    ctx.lineTo(x + r * 0.72, bobY);
+    ctx.lineTo(x, bobY);
+    ctx.closePath(); ctx.fill();
+  }
   for (const key of maze.keys) {
     if (key.taken) continue;
     const { x, y } = cellCenter(maze, key.cell);
@@ -274,6 +303,65 @@ function drawKeeper(ctx, state, time) {
   ctx.stroke();
 }
 
+// Gloom Wardens: violet hooded shades with burning eyes. An alert warden
+// (it has your scent) wears a pulsing red ring so the danger reads instantly.
+function drawWardens(ctx, state, time) {
+  const { maze } = state;
+  const size = cellSizeFor(maze);
+  for (const warden of maze.wardens) {
+    const x = MAZE_BOX.x + warden.px * size;
+    const y = MAZE_BOX.y + warden.py * size + Math.sin(time / 420 + warden.phase) * size * 0.05;
+    const aura = ctx.createRadialGradient(x, y, 0, x, y, size * 0.85);
+    aura.addColorStop(0, warden.alert ? 'rgba(255,70,90,0.5)' : 'rgba(155,93,229,0.45)');
+    aura.addColorStop(1, 'rgba(155,93,229,0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.fill();
+    if (warden.alert) {
+      ctx.strokeStyle = `rgba(255,70,90,${0.65 + Math.sin(time / 160) * 0.3})`;
+      ctx.lineWidth = Math.max(2.5, size * 0.07);
+      ctx.beginPath(); ctx.arc(x, y, size * 0.52, 0, Math.PI * 2); ctx.stroke();
+    }
+    // Tattered cloak: dome head, wavy hem.
+    const w = size * 0.34;
+    const top = y - size * 0.42;
+    const hem = y + size * 0.38;
+    const grad = ctx.createLinearGradient(x, top, x, hem);
+    grad.addColorStop(0, COLORS.warden);
+    grad.addColorStop(1, COLORS.wardenDeep);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x - w, hem);
+    ctx.quadraticCurveTo(x - w, top, x, top);
+    ctx.quadraticCurveTo(x + w, top, x + w, hem);
+    for (let i = 0; i < 4; i++) {
+      const fx = x + w - (i + 0.5) * (w / 2);
+      ctx.lineTo(fx, hem - size * 0.14);
+      ctx.lineTo(x + w - (i + 1) * (w / 2), hem);
+    }
+    ctx.closePath(); ctx.fill();
+    // Hood shadow and two burning eyes locked on the keeper.
+    ctx.fillStyle = '#1c0b33';
+    ctx.beginPath(); ctx.ellipse(x, y - size * 0.14, size * 0.2, size * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+    const lookX = Math.sign(state.player.px - warden.px) * size * 0.04;
+    ctx.fillStyle = warden.alert ? '#ff465a' : '#ffd166';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(x + side * size * 0.09 + lookX, y - size * 0.16, Math.max(2.2, size * 0.045), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Clawed hands reaching for the lantern.
+    ctx.strokeStyle = COLORS.wardenDeep;
+    ctx.lineWidth = Math.max(2.5, size * 0.07);
+    ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + side * w * 0.8, y + size * 0.08);
+      ctx.lineTo(x + side * size * 0.48, y + size * 0.2 + Math.sin(time / 300 + warden.phase) * size * 0.04);
+      ctx.stroke();
+    }
+  }
+}
+
 function drawDarkness(ctx, state) {
   const { maze, player } = state;
   const size = cellSizeFor(maze);
@@ -285,8 +373,8 @@ function drawDarkness(ctx, state) {
   ctx.clip();
   const shade = ctx.createRadialGradient(x, y, radius * 0.35, x, y, radius);
   shade.addColorStop(0, 'rgba(3,10,18,0)');
-  shade.addColorStop(0.75, 'rgba(3,10,18,0.28)');
-  shade.addColorStop(1, 'rgba(3,10,18,0.62)');
+  shade.addColorStop(0.75, 'rgba(3,10,18,0.16)');
+  shade.addColorStop(1, 'rgba(3,10,18,0.42)');
   ctx.fillStyle = shade;
   ctx.fillRect(MAZE_BOX.x, MAZE_BOX.y, MAZE_BOX.size, MAZE_BOX.size);
   // A faint gold beacon over the exit so the goal is always worth finding.
@@ -352,6 +440,21 @@ function drawMinimap(ctx, state, time) {
   if (!state.gateOpen && state.explored.has(maze.gate.y * maze.cols + maze.gate.x)) {
     dot(maze.gate, '#ff5d5d', Math.max(3.5, cell * 0.3));
   }
+  for (const gem of maze.gems) {
+    if (!gem.taken && state.explored.has(gem.cell.y * maze.cols + gem.cell.x)) {
+      dot(gem.cell, COLORS.gem, Math.max(3, cell * 0.26));
+    }
+  }
+  // Wardens show on the map once their cell is mapped: plan around them.
+  for (const warden of maze.wardens) {
+    if (!state.explored.has(warden.y * maze.cols + warden.x)) continue;
+    dot(warden, warden.alert ? '#ff465a' : COLORS.warden, Math.max(4, cell * 0.34));
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(box.x + (warden.x + 0.5) * cell, box.y + (warden.y + 0.5) * cell, Math.max(5, cell * 0.42), 0, Math.PI * 2);
+    ctx.stroke();
+  }
   // Exit star, always marked: the way out is worth finding.
   const ex = box.x + (maze.exit.x + 0.5) * cell;
   const ey = box.y + (maze.exit.y + 0.5) * cell;
@@ -408,8 +511,8 @@ function drawSidePanel(ctx, state, time) {
   ctx.fillStyle = COLORS.ink;
   ctx.font = '600 14.5px system-ui, sans-serif';
   const goalLines = state.gateOpen
-    ? ['Gate open!', 'Reach the', 'gold EXIT', 'portal.']
-    : ['Find the', 'gold key,', 'open the', 'gate, escape', 'through EXIT.'];
+    ? ['Gate open!', 'Outrun the', 'wardens to', 'the EXIT', 'portal!']
+    : ['Find the', 'gold key,', 'dodge the', 'wardens,', 'escape EXIT.'];
   goalLines.forEach((line, i) => ctx.fillText(line, colX + 12, mapBox.y + 52 + i * 20));
   drawKeyIcon(ctx, colX + 56, mapBox.y + 196, 17, state.keysHeld > 0 ? COLORS.gold : '#5d707c');
   ctx.fillStyle = COLORS.ink;
@@ -424,13 +527,15 @@ function drawSidePanel(ctx, state, time) {
   const y0 = mapBox.y + mapBox.size + 46;
   statRow(ctx, SIDE_BOX.x + 24, y0, 'TIME', formatTime(state.elapsed), COLORS.gold);
   statRow(ctx, SIDE_BOX.x + 268, y0, 'PAR', formatTime(state.maze.spec.parSeconds));
-  statRow(ctx, SIDE_BOX.x + 24, y0 + 38, 'STEPS', String(state.steps));
-  statRow(ctx, SIDE_BOX.x + 268, y0 + 38, 'SCORE', String(state.score), COLORS.mint);
-  statRow(ctx, SIDE_BOX.x + 24, y0 + 76, 'EMBERS', `${state.embersGot}/${state.maze.embers.length}`, '#ffb35c');
-  statRow(ctx, SIDE_BOX.x + 268, y0 + 76, 'WRONG TURNS', String(state.backtracks), COLORS.coral);
+  statRow(ctx, SIDE_BOX.x + 24, y0 + 34, 'STEPS', String(state.steps));
+  statRow(ctx, SIDE_BOX.x + 268, y0 + 34, 'SCORE', String(state.score), COLORS.mint);
+  statRow(ctx, SIDE_BOX.x + 24, y0 + 68, 'EMBERS', `${state.embersGot}/${state.maze.embers.length}`, '#ffb35c');
+  statRow(ctx, SIDE_BOX.x + 268, y0 + 68, 'GEMS', `${state.gemsGot}/${state.maze.gems.length}`, COLORS.gem);
+  statRow(ctx, SIDE_BOX.x + 24, y0 + 102, 'WARDENS', `${state.maze.wardens.length} hunting`, COLORS.warden);
+  statRow(ctx, SIDE_BOX.x + 268, y0 + 102, 'CAUGHT', String(state.caught), '#ff465a');
 
   // Stamina: every step costs a little, embers refill it. Empty = slow.
-  const barY = y0 + 96;
+  const barY = y0 + 126;
   ctx.fillStyle = COLORS.muted;
   ctx.font = '600 15px system-ui, sans-serif';
   ctx.fillText('LANTERN OIL', SIDE_BOX.x + 24, barY + 4);
@@ -523,6 +628,7 @@ export function drawGame(ctx, state, time) {
   drawWalls(ctx, state);
   drawGateAndExit(ctx, state, time);
   drawKeeper(ctx, state, time);
+  drawWardens(ctx, state, time);
   ctx.restore();
   drawDarkness(ctx, state);
   drawSidePanel(ctx, state, time);
@@ -531,7 +637,8 @@ export function drawGame(ctx, state, time) {
     overlayCard(ctx, 'LUMEN HOLLOW', [
       'You are the lantern keeper of a moonlit maze.',
       'Find the gold key, open the gate, escape through EXIT.',
-      'Your map fills in as you explore — wrong turns cost oil.',
+      'Gloom Wardens hunt your light — a catch drains oil.',
+      'Grab star gems; your map fills in as you explore.',
       '',
       'WASD / arrows / click to move · Space chalk · F flare',
       'Press ENTER or click to begin',

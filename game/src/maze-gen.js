@@ -1,6 +1,7 @@
 // Maze generation for Lumen Hollow: seeded recursive-backtracker mazes with
-// braided loops, a locked exit gate, keys, torches and embers placed by
-// distance from the start so every level asks for a real detour.
+// braided loops, a locked exit gate, keys, torches, embers and star gems
+// placed by distance from the start so every level asks for a real detour,
+// plus Gloom Wardens spawned far from the start to hunt the keeper down.
 
 export function makeRng(seed) {
   let state = (seed >>> 0) || 1;
@@ -29,6 +30,8 @@ export function levelSpec(level) {
     keys: level >= 3 ? 2 : 1,
     torches: 2 + Math.min(3, level),
     embers: 6 + level * 2,
+    gems: 4 + level,
+    wardens: Math.min(2 + level, 6),
     flares: 2,
     chalk: 12,
     parSeconds: 45 + level * 35,
@@ -193,6 +196,12 @@ export function generateLevel(level, seed) {
   const keys = pickSpreadCells(maze, distFromStart, spec.keys, rng, taken, Math.floor(maxDist * 0.35), maxDist);
   const torches = pickSpreadCells(maze, distFromStart, spec.torches, rng, taken, 4, maxDist);
   const embers = pickSpreadCells(maze, distFromStart, spec.embers, rng, taken, 3, maxDist);
+  const gems = pickSpreadCells(maze, distFromStart, spec.gems, rng, taken, 5, maxDist);
+  // Wardens wake in the far half of the maze: the deeper you push for the
+  // key, the more of them are already drifting toward your lantern light.
+  const wardenCells = pickSpreadCells(
+    maze, distFromStart, spec.wardens, rng, taken, Math.floor(maxDist * 0.45), maxDist,
+  );
 
   return {
     ...maze,
@@ -202,6 +211,11 @@ export function generateLevel(level, seed) {
     keys: keys.map((cell) => ({ cell, taken: false })),
     torches: torches.map((cell) => ({ cell, taken: false })),
     embers: embers.map((cell) => ({ cell, taken: false })),
+    gems: gems.map((cell) => ({ cell, taken: false })),
+    wardens: wardenCells.map((cell, i) => ({
+      x: cell.x, y: cell.y, px: cell.x + 0.5, py: cell.y + 0.5,
+      home: { x: cell.x, y: cell.y }, phase: i * 1.7, alert: false,
+    })),
     solutionLength: solution.length - 1,
   };
 }

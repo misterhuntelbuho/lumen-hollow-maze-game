@@ -10,9 +10,12 @@ USDC. You are the lantern keeper of a moonlit stone maze: find the gold key,
 open the locked gate, and escape through the glowing EXIT portal. Your map
 fills in as you explore, every step burns lantern oil, embers refill it,
 torches widen your light, chalk marks your dead ends, and a flare reveals the
-map around you. Levels grow from 15×15 to 35×35 with a second key from
-level 3. Every run is timed and counted — time, par, steps, wrong turns,
-embers and score are always on screen.
+map around you. Violet Gloom Wardens hunt your lantern light through the
+corridors — a catch drains your oil and steals score — while star gems in
+the dead ends reward risky detours. Levels grow from 15×15 to 35×35 with a
+second key from level 3 and more wardens every level. Every run is timed
+and counted — time, par, steps, gems, wardens, catches and score are always
+on screen.
 
 Move with WASD or arrow keys, or click a mapped path to walk it. Space drops
 a chalk mark, F fires a flare, R restarts the run, M mutes the synth sounds.

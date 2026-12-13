@@ -1,6 +1,8 @@
 // Lumen Hollow — a lantern-lit maze game. Find the gold key, open the gate,
 // escape through the glowing EXIT portal. The map fills in as you explore,
-// every step burns lantern oil, and wrong turns cost time, steps and score.
+// every step burns lantern oil, wrong turns cost time, steps and score,
+// star gems reward risky detours, and Gloom Wardens hunt your lantern light:
+// get caught and they drain your oil and steal score before vanishing home.
 
 import { generateLevel, findPath, bfsDistances } from './maze-gen.js';
 import { drawGame, MAZE_BOX, cellSizeFor } from './render.js';
@@ -26,6 +28,10 @@ const state = {
   keysHeld: 0,
   gateOpen: false,
   embersGot: 0,
+  gemsGot: 0,
+  caught: 0,
+  wardenTimer: 0,
+  invulnerableUntil: 0,
   steps: 0,
   backtracks: 0,
   elapsed: 0,
@@ -73,6 +79,10 @@ function startLevel(level) {
   state.keysHeld = 0;
   state.gateOpen = false;
   state.embersGot = 0;
+  state.gemsGot = 0;
+  state.caught = 0;
+  state.wardenTimer = 0;
+  state.invulnerableUntil = 0;
   state.steps = 0;
   state.backtracks = 0;
   state.elapsed = 0;
@@ -148,6 +158,16 @@ function arriveAt(x, y) {
       say('Torch lit — wider lantern light, +1 flare');
     }
   }
+  for (const gem of maze.gems) {
+    if (!gem.taken && gem.cell.x === x && gem.cell.y === y) {
+      gem.taken = true;
+      state.gemsGot++;
+      state.score += 75;
+      state.flares++;
+      sound.playEmber();
+      say('Star gem +75 · +1 flare', 1400);
+    }
+  }
   for (const keyItem of maze.keys) {
     if (!keyItem.taken && keyItem.cell.x === x && keyItem.cell.y === y) {
       keyItem.taken = true;
@@ -160,6 +180,54 @@ function arriveAt(x, y) {
     }
   }
   if (x === maze.exit.x && y === maze.exit.y) finishLevel();
+}
+
+// Gloom Wardens: each tick a warden within scent range (7 cells by maze
+// distance) steps along the true shortest path to the keeper; the rest
+// drift through their corridors. A catch drains oil and score, then the
+// warden dissolves back to its home cell and you get 3s of grace.
+function stepWardens(now) {
+  const { maze, player } = state;
+  const playerCell = maze.cells[cellKey(player.x, player.y)];
+  for (const warden of maze.wardens) {
+    const from = maze.cells[cellKey(warden.x, warden.y)];
+    const dist = bfsDistances(maze, from, blockedCells());
+    const scent = dist.get(cellKey(player.x, player.y)) ?? 999;
+    warden.alert = scent <= 7;
+    let next = null;
+    if (warden.alert) {
+      const path = findPath(maze, from, playerCell, blockedCells());
+      if (path && path.length > 1) next = path[1];
+    } else {
+      const options = [];
+      const dirs = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
+      dirs.forEach((dir, i) => {
+        if (from.walls[i]) return;
+        const nx = warden.x + dir.x;
+        const ny = warden.y + dir.y;
+        if (nx < 0 || ny < 0 || nx >= maze.cols || ny >= maze.rows) return;
+        if (!state.gateOpen && nx === maze.gate.x && ny === maze.gate.y) return;
+        options.push({ x: nx, y: ny });
+      });
+      if (options.length > 0) {
+        const pick = Math.floor(Math.abs(Math.sin(now / 900 + warden.phase * 7)) * options.length);
+        next = options[Math.min(pick, options.length - 1)];
+      }
+    }
+    if (next) { warden.x = next.x; warden.y = next.y; }
+    if (warden.x === player.x && warden.y === player.y && now > state.invulnerableUntil) {
+      state.caught++;
+      state.stamina = Math.max(0, state.stamina - 30);
+      state.score = Math.max(0, state.score - 100);
+      state.invulnerableUntil = now + 3000;
+      warden.x = warden.home.x;
+      warden.y = warden.home.y;
+      warden.px = warden.x + 0.5;
+      warden.py = warden.y + 0.5;
+      sound.playBump();
+      say('Caught by a Gloom Warden! Oil drained, −100 score', 3000);
+    }
+  }
 }
 
 function finishLevel() {
@@ -276,6 +344,16 @@ const input = createInput(canvas, {
 function update(now, dt) {
   if (state.screen === 'playing') {
     state.elapsed = (now - state.startedAt) / 1000;
+    state.wardenTimer += dt;
+    if (state.wardenTimer >= 0.85) {
+      state.wardenTimer = 0;
+      stepWardens(now);
+    }
+    for (const warden of state.maze.wardens) {
+      const k = Math.min(1, dt * 3.2);
+      warden.px += (warden.x + 0.5 - warden.px) * k;
+      warden.py += (warden.y + 0.5 - warden.py) * k;
+    }
     if (state.moveT < 1 && state.moveFrom && state.moveTo) {
       const speed = state.stamina > 0 ? 6.5 : 3.6; // cells per second; empty oil = slow
       state.moveT = Math.min(1, state.moveT + dt * speed);
@@ -300,6 +378,38 @@ function update(now, dt) {
   }
 }
 
+// Screenshot staging: park two wardens a few corridor-steps from the keeper
+// (real maze cells, real BFS distances) so the hunt reads at a glance.
+function stageWardensNearKeeper() {
+  const { maze, player } = state;
+  const dist = bfsDistances(maze, maze.cells[cellKey(player.x, player.y)], null);
+  const candidates = maze.cells.filter((c) => {
+    const d = dist.get(cellKey(c.x, c.y)) ?? 999;
+    return d >= 3 && d <= 6 && c.y < maze.rows - 3;
+  });
+  const spots = [];
+  while (spots.length < 3 && candidates.length > 0) {
+    candidates.sort((a, b) => {
+      const spread = (c) => Math.min(...spots.map((s) => Math.abs(s.x - c.x) + Math.abs(s.y - c.y)), 99);
+      return spread(b) - spread(a);
+    });
+    spots.push(candidates.shift());
+  }
+  // Hold the hunt for the screenshot: wardens loom, but have not struck yet.
+  state.invulnerableUntil = performance.now() + 60000;
+  state.wardenTimer = -2.5;
+  spots.forEach((cell, i) => {
+    const warden = maze.wardens[i];
+    if (!warden) return;
+    warden.x = cell.x; warden.y = cell.y;
+    warden.px = cell.x + 0.5; warden.py = cell.y + 0.5;
+    warden.alert = true;
+    revealAround(cell.x, cell.y, 1);
+  });
+  state.gemsGot = 2;
+  state.score += 150;
+}
+
 // Deterministic screenshot states (?shot=play|deep|win|title&seed=N): the
 // keeper is walked along real routes so trail, map and HUD show a true run.
 function setupShot(name) {
@@ -307,9 +417,10 @@ function setupShot(name) {
     startLevel(3);
     state.totalScore = 1240;
     walkSolutionFraction(0.72, true);
+    stageWardensNearKeeper();
     state.elapsed = 128;
     state.screen = 'playing';
-    say('Key 1/2 found — one more to find', 60000);
+    say('Key 1/2 found — wardens are hunting your light!', 60000);
   } else if (name === 'win') {
     startLevel(1);
     state.gateOpen = true;
@@ -326,9 +437,10 @@ function setupShot(name) {
   } else {
     startLevel(1);
     walkSolutionFraction(0.62, true);
+    stageWardensNearKeeper();
     state.elapsed = 47;
     state.screen = 'playing';
-    say('Gold key found! Head for the locked gate', 60000);
+    say('Gold key found! Outrun the Gloom Wardens to EXIT', 60000);
   }
   state.startedAt = performance.now() - state.elapsed * 1000;
 }
@@ -355,6 +467,9 @@ function walkSolutionFraction(fraction, collectKey) {
     revealAround(cell.x, cell.y, 2);
     for (const ember of maze.embers) {
       if (!ember.taken && ember.cell === cell) { ember.taken = true; state.embersGot++; state.score += 25; }
+    }
+    for (const gem of maze.gems) {
+      if (!gem.taken && gem.cell === cell) { gem.taken = true; state.gemsGot++; state.score += 75; }
     }
     for (const keyItem of maze.keys) {
       if (!keyItem.taken && keyItem.cell === cell) { keyItem.taken = true; state.keysHeld++; state.score += 150; }
